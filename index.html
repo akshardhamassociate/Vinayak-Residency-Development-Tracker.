@@ -148,6 +148,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const UNIT_HI = { trolley: 'ट्रॉली', katta: 'कट्टा', 'sq ft': 'वर्ग फीट', 'cu ft': 'घन फीट' };
+const SIDE_HI = { North: 'उत्तर', South: 'दक्षिण', East: 'पूर्व', West: 'पश्चिम' };
 const S = { cfg: null, editingId: null, lastDate: null };
 let draftTimer = null;
 
@@ -330,6 +331,11 @@ function addWork(d) {
       <label>काम<select class="w-work">${workOptions(d.work)}</select></label>
     </div>
     <label class="w-other-wrap hidden">कौन सा काम हुआ<input class="w-other" type="text" value="${esc(d.otherDesc)}"></label>
+    <label class="w-mode-wrap">कहाँ हुआ, कैसे बताएं<select class="w-mode"><option value="plot">प्लॉट नंबर से</option><option value="ft">फीट से</option></select></label>
+    <div class="grid2 w-plots">
+      <label>किस प्लॉट से<select class="w-pfrom"></select></label>
+      <label>किस प्लॉट तक<select class="w-pto"></select></label>
+    </div>
     <div class="grid2 w-range">
       <label>कहाँ से (ft)<input class="w-from" type="number" inputmode="decimal" step="any" min="0" value="${esc(d.from)}"></label>
       <label>कहाँ तक (ft)<input class="w-to" type="number" inputmode="decimal" step="any" min="0" value="${esc(d.to)}"></label>
@@ -340,12 +346,40 @@ function addWork(d) {
     </div>
     <div class="calc hidden"></div>`;
   $('.w-sides', row).value = String(d.sides || 1);
+  $('.w-mode', row).value = (d.from !== undefined && d.from !== '' && !d.plotFrom) ? 'ft' : 'plot';
   const pf = photoField('काम की फोटो'); row.appendChild(pf); setPhotos(pf, d.photos);
+  let lastRoad = null;
+  let modeTouched = (d.from !== undefined && d.from !== '' && !d.plotFrom);
+  $('.w-mode', row).addEventListener('change', () => { modeTouched = true; });
+  const fillPlots = (road, keepFrom, keepTo) => {
+    const list = (road && road.plots) || [];
+    const opts = `<option value="">— प्लॉट —</option>` + list.map(p =>
+      `<option value="${esc(p.plot)}">प्लॉट ${esc(p.plot)} · ${esc(SIDE_HI[p.side] || p.side)}</option>`).join('');
+    $('.w-pfrom', row).innerHTML = opts; $('.w-pto', row).innerHTML = opts;
+    if (keepFrom) $('.w-pfrom', row).value = String(keepFrom);
+    if (keepTo) $('.w-pto', row).value = String(keepTo);
+  };
   const sync = () => {
     const work = $('.w-work', row).value;
     const road = S.cfg.roads.find(r => r.no === $('.w-road', row).value);
     const wdef = S.cfg.works.find(w => w.key === work);
     const isOther = work === 'Other';
+    if (road !== lastRoad) { fillPlots(road, lastRoad === null ? d.plotFrom : '', lastRoad === null ? d.plotTo : ''); lastRoad = road; }
+    const hasPlots = !!(road && road.plots && road.plots.length);
+    if (!hasPlots) $('.w-mode', row).value = 'ft';
+    else if (!modeTouched) $('.w-mode', row).value = 'plot';
+    const plotMode = $('.w-mode', row).value === 'plot';
+    $('.w-mode-wrap', row).classList.toggle('hidden', !hasPlots || isOther);
+    $('.w-plots', row).classList.toggle('hidden', !plotMode || isOther);
+    $('.w-range', row).classList.toggle('hidden', plotMode && !isOther);
+    if (plotMode && road) {
+      const pick = v => road.plots.filter(p => p.plot === v);
+      const sel = pick($('.w-pfrom', row).value).concat(pick($('.w-pto', row).value));
+      if ($('.w-pfrom', row).value && $('.w-pto', row).value && sel.length) {
+        $('.w-from', row).value = Math.min(...sel.map(p => p.from));
+        $('.w-to', row).value = Math.max(...sel.map(p => p.to));
+      } else { $('.w-from', row).value = ''; $('.w-to', row).value = ''; }
+    }
     $('.w-other-wrap', row).classList.toggle('hidden', !isOther);
     $('.w-dims', row).classList.toggle('hidden', isOther || !work);
     $('.w-sides-wrap', row).classList.toggle('hidden', work !== 'Dand Chunai');
@@ -402,6 +436,8 @@ function collect() {
     works: $$('#works .item').map(r => ({
       road: $('.w-road', r).value, work: $('.w-work', r).value, otherDesc: $('.w-other', r).value.trim(),
       from: $('.w-from', r).value, to: $('.w-to', r).value, sides: $('.w-sides', r).value, dim: $('.w-dim', r).value,
+      plotFrom: (!$('.w-plots', r).classList.contains('hidden')) ? $('.w-pfrom', r).value : '',
+      plotTo: (!$('.w-plots', r).classList.contains('hidden')) ? $('.w-pto', r).value : '',
       photos: urlsOf($('.photos', r))
     })),
     stock: $$('.stock-in').filter(i => i.value !== '').map(i => ({ material: i.dataset.m, qty: i.value })),
@@ -436,7 +472,9 @@ function validate(p) {
     const w = p.works[i];
     if (!w.road || !w.work) return `काम #${i + 1}: रोड और काम चुनें`;
     if (w.work === 'Other' && !w.otherDesc) return `काम #${i + 1}: कौन सा काम हुआ, लिखें`;
-    if (w.work !== 'Other' && !(Math.abs(n(w.to) - n(w.from)) > 0)) return `काम #${i + 1}: कहाँ से कहाँ तक (ft) डालें`;
+    if (w.work !== 'Other' && w.plotFrom === '' && w.plotTo === '' && $$('#works .item')[i].querySelector('.w-plots:not(.hidden)')) return `काम #${i + 1}: किस प्लॉट से किस प्लॉट तक, चुनें`;
+    if (w.work !== 'Other' && (w.plotFrom || w.plotTo) && !(w.plotFrom && w.plotTo)) return `काम #${i + 1}: दोनों प्लॉट चुनें (से और तक)`;
+    if (w.work !== 'Other' && !(Math.abs(n(w.to) - n(w.from)) > 0)) return `काम #${i + 1}: कहाँ से कहाँ तक डालें`;
   }
   return '';
 }
