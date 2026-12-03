@@ -85,7 +85,7 @@ const PRIO_HI = { High: 'ज़रूरी', Medium: 'सामान्य', L
 const STATUS_HI = { Open: 'खुला', 'In Progress': 'चल रहा', Done: 'हो गया' };
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ''; } }
 /* ===== GitHub Pages par chalane ke liye: Apps Script ka /exec URL yahan paste karo ===== */
-const API_URL = 'PASTE_YOUR_EXEC_URL_HERE';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxm7ToAv8mvR08jjrTz_U6gzSFnJD4_Lt3oslbtMoGCFMqOKAAIa3F0x7YxfaiwuXkf/exec';
 
 function call(fn, ...args) {
   const inAppsScript = window.google && google.script && google.script.run;
